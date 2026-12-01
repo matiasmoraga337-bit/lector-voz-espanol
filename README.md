@@ -10,6 +10,7 @@ Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **
 - 🗣️ **Voces neuronales en español** — decenas de voces de España, México, Argentina, Colombia, Chile, Perú y más, masculinas y femeninas. Eliges la que prefieras.
 - ⏩ **Control de velocidad** — de −50 % a +50 %.
 - ▶️ **Reproducción integrada** — Lee, Pausa/Reanuda y Detén sin salir de la app.
+- 🎚️ **Barra de posición** — adelanta, retrocede o empieza a escuchar desde el punto que quieras: arrastra el slider, usa los saltos de ⏪ 10 s / 10 s ⏩, o busca mientras está en pausa. Con tiempo visible (`1:23 / 6:15`).
 - 💾 **Exporta el audio** — guarda el audio generado como **MP3** o **MP4** donde quieras.
 - 📊 **Barra de progreso y cancelación** — los textos largos no congelan la ventana y puedes cancelar en cualquier momento.
 - 🌑 Interfaz moderna en **modo oscuro**, completamente **en español**.
@@ -46,7 +47,8 @@ python -m venv .venv
 2. Revisa el texto extraído — puedes editarlo antes de generarlo.
 3. Elige la **voz** y la **velocidad**.
 4. Pulsa **▶ Leer en voz alta**. Usa **⏸ Pausar** y **⏹ Detener** cuando quieras.
-5. Para guardar el audio, elige **MP3** o **MP4**, pulsa **💾 Guardar audio…** y selecciona la carpeta.
+5. Con la **barra de posición** puedes adelantar o retroceder el audio: arrastra el slider hasta el punto exacto, o usa los botones **⏪ 10 s / 10 s ⏩**. También funciona en pausa: busca el punto y al reanudar sigue desde ahí.
+6. Para guardar el audio, elige **MP3** o **MP4**, pulsa **💾 Guardar audio…** y selecciona la carpeta.
 
 En la carpeta [`muestras/`](muestras) hay documentos de ejemplo para probar la app.
 
@@ -88,9 +90,9 @@ src/
 ├── app.py          # Interfaz gráfica (CustomTkinter)
 ├── extractors.py   # Extracción de texto: PDF, DOCX y TXT
 ├── tts.py          # Síntesis de voz (edge-tts): voces, fragmentación, MP3
-└── audio.py        # Exportación MP3/MP4 (ffmpeg) y reproducción (pygame)
+└── audio.py        # Exportación MP3/MP4 (ffmpeg) y reproducción con búsqueda (pygame)
 tests/              # Tests unitarios y de integración
-tools/              # Utilidades: muestras, capturas, E2E de la GUI
+tools/              # Utilidades: muestras, capturas, E2E de la GUI, test de layout
 ```
 
 Comandos verificados:
@@ -102,6 +104,7 @@ Comandos verificados:
 .venv\Scripts\python.exe -m pytest -m "not integration"  # tests unitarios
 .venv\Scripts\python.exe -m pytest -m integration       # tests reales (internet)
 .venv\Scripts\python.exe tools\verificar_gui.py          # E2E de la interfaz
+.venv\Scripts\python.exe tools\verificar_layout.py       # solapes y tamaño de la ventana
 
 # Empaquetar .exe
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed `
