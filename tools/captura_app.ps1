@@ -1,5 +1,10 @@
 # Captura la ventana principal de la app en marcha -> docs\captura.png
-# Uso: powershell -ExecutionPolicy Bypass -File tools\captura_app.ps1
+# Uso: powershell -ExecutionPolicy Bypass -File tools\captura_app.ps1 [-Ejecutable ruta]
+# Sin -Ejecutable, lanza la app con el python del venv; con él, prueba el .exe empaquetado.
+
+param(
+    [string]$Ejecutable = ""
+)
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -18,21 +23,31 @@ $repo = Split-Path -Parent $PSScriptRoot
 $outDir = Join-Path $repo "docs"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$python = Join-Path $repo ".venv\Scripts\python.exe"
-$proceso = Start-Process -FilePath $python -ArgumentList "-m", "src.app" -WorkingDirectory $repo -PassThru
+if ($Ejecutable -ne "") {
+    $proceso = Start-Process -FilePath $Ejecutable -WorkingDirectory $repo -PassThru
+} else {
+    $python = Join-Path $repo ".venv\Scripts\python.exe"
+    $proceso = Start-Process -FilePath $python -ArgumentList "-m", "src.app" -WorkingDirectory $repo -PassThru
+}
 
 try {
-    # esperar a que la ventana exista
+    # esperar a que exista la ventana (en onefile la ventana la tiene un proceso hijo)
     $h = [IntPtr]::Zero
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt 60; $i++) {
         Start-Sleep -Milliseconds 500
-        if ($proceso.HasExited) { throw "La app terminó antes de poder capturar." }
-        $proceso.Refresh()
-        if ($proceso.MainWindowHandle -ne 0) { $h = $proceso.MainWindowHandle; break }
+        if ($Ejecutable -ne "") {
+            $conVentana = Get-Process -Name "LectorVozEspanol" -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 }
+            if ($conVentana) { $h = $conVentana[0].MainWindowHandle; break }
+        } else {
+            if ($proceso.HasExited) { throw "La app terminó antes de poder capturar." }
+            $proceso.Refresh()
+            if ($proceso.MainWindowHandle -ne 0) { $h = $proceso.MainWindowHandle; break }
+        }
     }
     if ($h -eq [IntPtr]::Zero) { throw "No se encontró la ventana de la app." }
 
-    Start-Sleep -Milliseconds 2500  # dejar que carguen las voces y el tema
+    Start-Sleep -Milliseconds 3000  # dejar que carguen las voces y el tema
     [Win32]::SetForegroundWindow($h) | Out-Null
     Start-Sleep -Milliseconds 700
 
@@ -50,5 +65,6 @@ try {
     Write-Output "CAPTURA_OK $salida"
 }
 finally {
+    Get-Process -Name "LectorVozEspanol" -ErrorAction SilentlyContinue | Stop-Process -Force
     if (-not $proceso.HasExited) { Stop-Process -Id $proceso.Id -Force }
 }

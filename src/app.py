@@ -344,6 +344,10 @@ class LectorApp(ctk.CTk):
         return self._audio_file is not None and self._audio_key == self._audio_key_for(texto)
 
     def _generate_async(self, texto: str, action: str | tuple[str, Path, str]) -> None:
+        # leer la voz y la velocidad AQUÍ (hilo principal): tkinter no es thread-safe
+        voz = self._selected_voice().voice_id
+        rate = tts.format_rate(self._rate_var.get())
+        key = self._audio_key_for(texto)
         self._pending = action
         self._generating = True
         self._cancel_event = threading.Event()
@@ -358,9 +362,9 @@ class LectorApp(ctk.CTk):
             try:
                 tts.synthesize_to_mp3(
                     texto,
-                    self._selected_voice().voice_id,
+                    voz,
                     salida,
-                    rate=tts.format_rate(self._rate_var.get()),
+                    rate=rate,
                     progress=self._post_progress,
                     cancel_event=self._cancel_event,
                 )
@@ -370,7 +374,7 @@ class LectorApp(ctk.CTk):
             except Exception as exc:
                 self._events.put(("gen_error", str(exc)))
                 return
-            self._events.put(("gen_done", self._audio_key_for(texto), salida))
+            self._events.put(("gen_done", key, salida))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -504,7 +508,36 @@ class LectorApp(ctk.CTk):
         shutil.rmtree(TEMP_DIR, ignore_errors=True)
 
 
+def _modo_verificacion() -> int:
+    """Prueba automatizada del programa empaquetado (se invoca con --verificar).
+
+    Sintetiza un texto real, exporta MP3 y MP4 y devuelve 0 si todo funciona.
+    Pensado para validar el .exe de PyInstaller sin abrir la interfaz.
+    """
+    import sys
+    import tempfile
+
+    tmp = Path(tempfile.gettempdir()) / "lector-voz-verificacion"
+    try:
+        texto = "Verificación del ejecutable: la lectura en voz alta funciona."
+        mp3 = tts.synthesize_to_mp3(texto, "es-ES-ElviraNeural", tmp / "verificacion.mp3")
+        mp4 = audio.export_mp4(mp3, tmp / "verificacion.mp4")
+        assert mp3.stat().st_size > 5000, "el MP3 quedó demasiado pequeño"
+        assert b"ftyp" in mp4.read_bytes()[:64], "el MP4 no es un contenedor válido"
+        return 0
+    except Exception as exc:
+        print(f"FALLO: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> None:
+    import sys
+
+    if "--verificar" in sys.argv:
+        raise SystemExit(_modo_verificacion())
+
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
     app = LectorApp()
