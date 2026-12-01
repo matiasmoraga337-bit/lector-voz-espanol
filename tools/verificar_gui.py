@@ -128,6 +128,26 @@ def main() -> int:
         app._textbox.insert("1.0", texto)
         print("OK  detección de texto editado")
 
+        # 8b) modo locutor: tono grave genera un audio DISTINTO
+        audio_normal = app._audio_file
+        app._locutor_var.set(True)
+        app._on_locutor_toggle()
+        assert app._pitch_actual() == "-15Hz", "el tono grave no se aplicó"
+        assert app._rate_var.get() == -10, "la sugerencia de ritmo pausado no se aplicó"
+        app._on_read()
+        assert app._generating, "el modo locutor no regeneró el audio"
+        bombear(app, FUERA_DE_TIEMPO, lambda: not app._generating)
+        bombear(app, 10, lambda: app._playing)
+        assert app._audio_file != audio_normal, "el audio de locutor debería ser otro archivo"
+        print("OK  modo locutor (tono grave, audio distinto, reproduce)")
+
+        # 8c) volver a modo normal restaura tono y velocidad
+        app._locutor_var.set(False)
+        app._on_locutor_toggle()
+        assert app._pitch_actual() == "+0Hz", "el tono no volvió a normal"
+        assert app._rate_var.get() == 0, "la velocidad no se restauró"
+        print("OK  desactivar modo locutor restaura los valores")
+
         # 9) guardar como MP4 usando el audio ya generado
         salida = Path("salida_e2e") / "prueba.mp4"
         app._format_var.set("MP4")

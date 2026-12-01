@@ -38,3 +38,16 @@ def test_velocidad_lenta_produce_audio(tmp_path):
     salida = tmp_path / "audio_lenta.mp3"
     tts.synthesize_to_mp3("Frase de prueba.", "es-MX-JorgeNeural", salida, rate="-25%")
     assert salida.stat().st_size > 2000
+
+
+def test_sintetizar_con_tono_grave(tmp_path):
+    """El modo locutor usa tono grave: el servicio debe aceptar pitch."""
+    salida = tmp_path / "audio_locutor.mp3"
+    tts.synthesize_to_mp3(
+        "Prueba de voz de locutor con tono grave.",
+        "es-ES-AlvaroNeural",
+        salida,
+        rate="-10%",
+        pitch="-15Hz",
+    )
+    assert salida.stat().st_size > 5000

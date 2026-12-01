@@ -22,14 +22,29 @@ from src.app import LectorApp  # noqa: E402
 
 
 def rects_de_botones(raiz) -> dict[str, tuple[int, int, int, int]]:
-    """Recorre el árbol de widgets y devuelve {texto del botón: (x, y, ancho, alto)}."""
+    """Recorre el árbol y devuelve {nombre del control: (x, y, ancho, alto)}.
+
+    Incluye todos los controles interactivos: botones, interruptores,
+    menús desplegables, sliders y el panel de texto.
+    """
     encontrados: dict[str, tuple[int, int, int, int]] = {}
+
+    def nombre_de(widget) -> str:
+        if isinstance(widget, (ctk.CTkButton, ctk.CTkSwitch)):
+            return str(widget.cget("text"))
+        if isinstance(widget, ctk.CTkOptionMenu):
+            return f"menú: {widget.cget('variable').get()}"
+        if isinstance(widget, ctk.CTkSlider):
+            return f"slider({widget.cget('from_')}..{widget.cget('to')})"
+        if isinstance(widget, ctk.CTkTextbox):
+            return "panel de texto"
+        return None
 
     def recorrer(widget) -> None:
         for hijo in widget.winfo_children():
-            if isinstance(hijo, ctk.CTkButton):
-                texto = str(hijo.cget("text"))
-                encontrados[texto] = (
+            nombre = nombre_de(hijo)
+            if nombre is not None:
+                encontrados[nombre] = (
                     hijo.winfo_rootx(),
                     hijo.winfo_rooty(),
                     hijo.winfo_width(),

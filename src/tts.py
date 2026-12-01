@@ -15,6 +15,17 @@ from pathlib import Path
 
 import edge_tts
 
+# Voces recomendadas para locución (descritas por Microsoft como orientadas a
+# narración/noticias); van primero en el selector.
+VOCES_LOCUCION = (
+    "es-ES-ElviraNeural",
+    "es-ES-AlvaroNeural",
+    "es-MX-DaliaNeural",
+    "es-MX-JorgeNeural",
+    "es-AR-ElenaNeural",
+    "es-AR-TomasNeural",
+)
+
 MAX_CHUNK_CHARS = 1500
 
 COUNTRY_NAMES = {
@@ -131,11 +142,15 @@ async def _fetch_spanish_voices() -> list[Voice]:
 
 
 def list_voices() -> list[Voice]:
-    """Voces de español disponibles; si falla la conexión devuelve el catálogo estático."""
+    """Voces de español disponibles, con las de locución primero.
+
+    Si falla la conexión devuelve el catálogo estático (mismo criterio de orden).
+    """
     try:
-        return asyncio.run(_fetch_spanish_voices())
+        voces = asyncio.run(_fetch_spanish_voices())
     except Exception:
-        return fallback_voices()
+        voces = fallback_voices()
+    return ordenar_por_locucion(voces)
 
 
 def format_rate(pct: int) -> str:
@@ -143,6 +158,21 @@ def format_rate(pct: int) -> str:
     if not -100 <= pct <= 100:
         raise ValueError("La velocidad debe estar entre -100 y 100.")
     return f"{pct:+d}%"
+
+
+def format_pitch(hz: int) -> str:
+    """Convierte hercios enteros (-50..50) al formato de edge-tts: '-15Hz'."""
+    if not -50 <= hz <= 50:
+        raise ValueError("El tono debe estar entre -50 y 50 Hz.")
+    return f"{hz:+d}Hz"
+
+
+def ordenar_por_locucion(voces: list[Voice]) -> list[Voice]:
+    """Pone primero las voces recomendadas para locución; el resto conserva su orden."""
+    prioritarias = [v for v in voces if v.voice_id in VOCES_LOCUCION]
+    resto = [v for v in voces if v.voice_id not in VOCES_LOCUCION]
+    prioritarias.sort(key=lambda v: VOCES_LOCUCION.index(v.voice_id))
+    return prioritarias + resto
 
 
 def _split_long_paragraph(paragraph: str, limit: int) -> list[str]:
@@ -194,6 +224,7 @@ async def _synthesize_chunks(
     chunks: list[str],
     voice_id: str,
     rate: str,
+    pitch: str,
     out_path: Path,
     progress: ProgressCallback | None,
     cancel_event: threading.Event | None,
@@ -203,7 +234,7 @@ async def _synthesize_chunks(
         for index, chunk in enumerate(chunks, start=1):
             if cancel_event is not None and cancel_event.is_set():
                 raise SynthesisCancelled
-            communicate = edge_tts.Communicate(chunk, voice_id, rate=rate)
+            communicate = edge_tts.Communicate(chunk, voice_id, rate=rate, pitch=pitch)
             async for message in communicate.stream():
                 if cancel_event is not None and cancel_event.is_set():
                     raise SynthesisCancelled
@@ -218,11 +249,13 @@ def synthesize_to_mp3(
     voice_id: str,
     out_path: str | Path,
     rate: str = "+0%",
+    pitch: str = "+0Hz",
     progress: ProgressCallback | None = None,
     cancel_event: threading.Event | None = None,
 ) -> Path:
     """Sintetiza `text` con la voz `voice_id` y guarda el audio en `out_path` (.mp3).
 
+    `rate` (p. ej. '-10%') y `pitch` (p. ej. '-15Hz') usan el formato de edge-tts.
     `progress(actual, total)` se invoca tras cada fragmento; se ejecuta en el hilo
     llamador. `cancel_event` detiene la síntesis (raise SynthesisCancelled).
     """
@@ -237,7 +270,9 @@ def synthesize_to_mp3(
     chunks = split_text(text)
 
     try:
-        asyncio.run(_synthesize_chunks(chunks, voice_id, rate, out_path, progress, cancel_event))
+        asyncio.run(
+            _synthesize_chunks(chunks, voice_id, rate, pitch, out_path, progress, cancel_event)
+        )
     except Exception:
         out_path.unlink(missing_ok=True)  # eliminar audio parcial
         raise

@@ -42,6 +42,7 @@ class LectorApp(ctk.CTk):
         self._voices: list[tts.Voice] = tts.fallback_voices()
         self._voice_var = tk.StringVar(value=VOZ_POR_DEFECTO)
         self._rate_var = tk.IntVar(value=0)
+        self._locutor_var = tk.BooleanVar(value=False)
         self._format_var = tk.StringVar(value="MP3")
         self._audio_file: Path | None = None
         self._audio_key: str | None = None
@@ -114,7 +115,7 @@ class LectorApp(ctk.CTk):
         ctk.CTkLabel(controles, text="Velocidad:", font=("Segoe UI", 12)).grid(
             row=0, column=2, padx=(16, 6)
         )
-        ctk.CTkSlider(
+        self._rate_slider = ctk.CTkSlider(
             controles,
             from_=-50,
             to=50,
@@ -122,9 +123,18 @@ class LectorApp(ctk.CTk):
             variable=self._rate_var,
             width=170,
             command=self._on_rate_change,
-        ).grid(row=0, column=3, sticky="w")
+        )
+        self._rate_slider.grid(row=0, column=3, sticky="w")
         self._rate_label = ctk.CTkLabel(controles, text="+0%", font=("Segoe UI", 12), width=44)
         self._rate_label.grid(row=0, column=4, padx=(6, 0))
+
+        self._locutor_switch = ctk.CTkSwitch(
+            controles,
+            text="🎙️ Modo locutor",
+            variable=self._locutor_var,
+            command=self._on_locutor_toggle,
+        )
+        self._locutor_switch.grid(row=0, column=5, sticky="w", padx=(16, 0))
 
         botones = ctk.CTkFrame(controles, fg_color="transparent")
         botones.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(8, 0))
@@ -502,9 +512,31 @@ class LectorApp(ctk.CTk):
     def _current_text(self) -> str:
         return self._textbox.get("1.0", "end").strip()
 
+    def _pitch_actual(self) -> str:
+        """Tono para la síntesis: más profundo si el modo locutor está activo."""
+        return tts.format_pitch(-15) if self._locutor_var.get() else tts.format_pitch(0)
+
+    def _on_locutor_toggle(self) -> None:
+        """Modo locutor: tono grave; sugiere ritmo pausado (una sola vez)."""
+        if self._locutor_var.get():
+            if self._rate_var.get() == 0:
+                self._rate_var.set(-10)
+                self._rate_slider.set(-10)
+                self._rate_label.configure(text="-10%")
+            self._set_status("Modo locutor activo: tono más profundo y ritmo pausado.")
+        else:
+            if self._rate_var.get() == -10:
+                self._rate_var.set(0)
+                self._rate_slider.set(0)
+                self._rate_label.configure(text="+0%")
+            self._set_status("Modo locutor desactivado.")
+
     def _audio_key_for(self, texto: str) -> str:
         digest = hashlib.sha256(texto.encode("utf-8")).hexdigest()
-        return f"{digest}|{self._selected_voice().voice_id}|{tts.format_rate(self._rate_var.get())}"
+        return (
+            f"{digest}|{self._selected_voice().voice_id}"
+            f"|{tts.format_rate(self._rate_var.get())}|{self._pitch_actual()}"
+        )
 
     def _audio_is_current(self, texto: str) -> bool:
         return self._audio_file is not None and self._audio_key == self._audio_key_for(texto)
@@ -522,6 +554,7 @@ class LectorApp(ctk.CTk):
         # leer la voz y la velocidad AQUÍ (hilo principal): tkinter no es thread-safe
         voz = self._selected_voice().voice_id
         rate = tts.format_rate(self._rate_var.get())
+        pitch = self._pitch_actual()
         key = self._audio_key_for(texto)
         if self._playing and key != self._audio_key:
             self._stop_playback()  # el audio que suena ya no corresponde
@@ -540,6 +573,7 @@ class LectorApp(ctk.CTk):
                     voz,
                     salida,
                     rate=rate,
+                    pitch=pitch,
                     progress=self._post_progress,
                     cancel_event=self._cancel_event,
                 )

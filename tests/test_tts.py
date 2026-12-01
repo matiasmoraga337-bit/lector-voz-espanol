@@ -97,6 +97,36 @@ def test_list_voices_sin_internet_devuelve_fallback(monkeypatch):
     assert tts.list_voices() == tts.fallback_voices()
 
 
+# ---- tono (modo locutor) ----
+
+
+def test_format_pitch():
+    assert tts.format_pitch(0) == "+0Hz"
+    assert tts.format_pitch(-15) == "-15Hz"
+    assert tts.format_pitch(15) == "+15Hz"
+
+
+def test_format_pitch_fuera_de_rango_lanza_error():
+    with pytest.raises(ValueError, match="tono"):
+        tts.format_pitch(51)
+
+
+def test_ordenar_por_locucion_las_prioriza():
+    voces = tts.fallback_voices()
+    desordenadas = list(reversed(voces))
+    ordenadas = tts.ordenar_por_locucion(desordenadas)
+    assert [v.voice_id for v in ordenadas[:6]] == list(tts.VOCES_LOCUCION)
+    # el resto conserva su orden relativo (en 'desordenadas' va primero)
+    ajenas = [v for v in desordenadas if v.voice_id not in tts.VOCES_LOCUCION]
+    assert ordenadas[6:] == ajenas
+
+
+def test_ordenar_por_locucion_sin_conocidas_no_cambia_nada():
+    voces = tts.fallback_voices()
+    ajenas = [v for v in voces if v.voice_id not in tts.VOCES_LOCUCION]
+    assert tts.ordenar_por_locucion(ajenas) == ajenas
+
+
 # ---- validaciones de entrada ----
 
 
@@ -125,7 +155,7 @@ def test_fallo_a_media_sintesis_elimina_archivo_parcial(tmp_path, monkeypatch):
     """Si la red falla a mitad de la síntesis, no queda un MP3 a medias."""
 
     class ComunicadoFalso:
-        def __init__(self, texto: str, voz: str, rate: str = "+0%") -> None:
+        def __init__(self, texto: str, voz: str, rate: str = "+0%", pitch: str = "+0Hz") -> None:
             self.texto = texto
 
         async def stream(self):
