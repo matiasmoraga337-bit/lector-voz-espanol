@@ -4,7 +4,8 @@
 
 Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **PDF, Word (.docx) y texto**, con **voces naturales en español** (masculinas y femeninas de más de 20 países), y te deja **guardar el audio en MP3 o MP4**.
 
-![Captura de la aplicación](docs/captura.png)
+![Captura de la aplicación](<img width="2008" height="1032" alt="image" src="https://github.com/user-attachments/assets/21fd5c5a-71f5-4a71-aa18-5dc849982ffd" />
+)
 
 ## ✨ Características
 
