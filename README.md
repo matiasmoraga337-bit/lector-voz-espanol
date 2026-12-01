@@ -10,6 +10,7 @@ Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **
 
 - 📄 **Lee PDF, DOCX y TXT** — extrae el texto y lo muestra en un panel editable antes de leerlo.
 - 🗣️ **Voces neuronales en español** — decenas de voces de España, México, Argentina, Colombia, Chile, Perú y más, masculinas y femeninas. Eliges la que prefieras.
+- 🎙️ **Modo locutor** — activa un interruptor y la voz gana cuerpo: tono más profundo y ritmo pausado, sobre cualquier voz que elijas. Ideal para audiolibros y narración.
 - ⏩ **Control de velocidad** — de −50 % a +50 %.
 - ▶️ **Reproducción integrada** — Lee, Pausa/Reanuda y Detén sin salir de la app.
 - 🎚️ **Barra de posición** — adelanta, retrocede o empieza a escuchar desde el punto que quieras: arrastra el slider, usa los saltos de ⏪ 10 s / 10 s ⏩, o busca mientras está en pausa. Con tiempo visible (`1:23 / 6:15`).
@@ -47,7 +48,7 @@ python -m venv .venv
 
 1. Pulsa **📂 Abrir archivo…** y elige un PDF, un DOCX o un TXT (o escribe/pega texto directamente).
 2. Revisa el texto extraído — puedes editarlo antes de generarlo.
-3. Elige la **voz** y la **velocidad**.
+3. Elige la **voz** y la **velocidad**. Si quieres un tono de narración, activa **🎙️ Modo locutor** (combínalo con cualquier voz: funciona igual con Álvaro, Elvira, Jorge…).
 4. Pulsa **▶ Leer en voz alta**. Usa **⏸ Pausar** y **⏹ Detener** cuando quieras.
 5. Con la **barra de posición** puedes adelantar o retroceder el audio: arrastra el slider hasta el punto exacto, o usa los botones **⏪ 10 s / 10 s ⏩**. También funciona en pausa: busca el punto y al reanudar sigue desde ahí.
 6. Para guardar el audio, elige **MP3** o **MP4**, pulsa **💾 Guardar audio…** y selecciona la carpeta.
@@ -56,7 +57,7 @@ En la carpeta [`muestras/`](muestras) hay documentos de ejemplo para probar la a
 
 ## 🗣️ Voces incluidas
 
-El selector agrupa las voces por país y género. Algunas de las disponibles:
+El selector agrupa las voces por país y género, y pone primero las **recomendadas para locución** (descritas por Microsoft como orientadas a narración y noticias):
 
 | País | Mujer | Hombre |
 |---|---|---|
