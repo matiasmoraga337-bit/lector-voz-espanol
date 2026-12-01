@@ -31,7 +31,7 @@ def crear_mp3_de_prueba(tmp_path: Path) -> Path:
 def test_find_ffmpeg_encuentra_el_del_sistema():
     if shutil.which("ffmpeg") is None:
         pytest.skip("ffmpeg no está disponible en el sistema")
-    assert audio.find_ffmpeg().lower().endswith("ffmpeg.exe") or "ffmpeg" in audio.find_ffmpeg()
+    assert "ffmpeg" in audio.find_ffmpeg().lower()
 
 
 def test_find_ffmpeg_sin_ffmpeg_lanza_error(monkeypatch):

@@ -15,7 +15,7 @@
 - Lint: `.venv\Scripts\python.exe -m ruff check .`
 - Tests unitarios: `.venv\Scripts\python.exe -m pytest -m "not integration"`
 - Tests con internet: `.venv\Scripts\python.exe -m pytest -m integration`
-- Build .exe: `.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed --name LectorVozEspanol --collect-all customtkinter --paths . src/app.py`
+- Build .exe: `.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed --name LectorVozEspanol --collect-all customtkinter --exclude-module pymupdf4llm --exclude-module onnxruntime --paths . src/app.py`
 
 ## Convenciones
 - UI y mensajes al usuario: siempre en español.

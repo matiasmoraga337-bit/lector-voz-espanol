@@ -9,6 +9,7 @@ bloquear la ejecución.
 
 from __future__ import annotations
 
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -87,7 +88,8 @@ def main() -> int:
         assert any("Guardado" in a for a in AVISOS), "no confirmó el guardado"
         print("OK  guardar audio en MP4 (contenedor válido)")
     finally:
-        app.destroy()
+        app._on_close()  # destroy + limpieza del directorio temporal de sesión
+        shutil.rmtree("salida_e2e", ignore_errors=True)
 
     print("E2E COMPLETO: todo OK")
     return 0

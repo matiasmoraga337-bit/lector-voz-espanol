@@ -76,6 +76,8 @@ La lista completa se descarga automáticamente al abrir la app (hay más de 20 v
 - PDFs **escaneados** (solo imágenes, sin capa de texto) no se pueden leer; la app lo avisa. No incluye OCR.
 - Archivos **.doc** antiguos (previos a Word 2007): conviértelos a `.docx` primero.
 - La exportación **MP4** requiere FFmpeg instalado en el equipo.
+- Por protección ante archivos gigantes o maliciosos, hay límites: **100 MB** por archivo, **500 páginas** por PDF y **500.000 caracteres** de texto. La app avisa si un documento los supera.
+- El **.exe no se actualiza solo**: cuando salga una versión nueva (o un parche de seguridad), vuelve a la sección [Releases](../../releases) y descarga el nuevo `LectorVozEspanol.exe`.
 
 ## 🛠️ Desarrollo
 

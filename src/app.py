@@ -10,6 +10,7 @@ import queue
 import shutil
 import tempfile
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -18,8 +19,8 @@ import customtkinter as ctk
 
 from src import audio, extractors, tts
 
-TEMP_DIR = Path(tempfile.gettempdir()) / "lector-voz-espanol"
 VOZ_POR_DEFECTO = "España · Elvira (Mujer)"
+PREFIJO_TEMPORAL = "lector-voz-"
 
 
 class LectorApp(ctk.CTk):
@@ -34,8 +35,10 @@ class LectorApp(ctk.CTk):
         self._events: queue.Queue = queue.Queue()
         self._cancel_event = threading.Event()
         self._generating = False
+        self._exporting = False
         self._playing = False
         self._paused = False
+        self._open_seq = 0
         self._voices: list[tts.Voice] = tts.fallback_voices()
         self._voice_var = tk.StringVar(value=VOZ_POR_DEFECTO)
         self._rate_var = tk.IntVar(value=0)
@@ -43,7 +46,12 @@ class LectorApp(ctk.CTk):
         self._audio_file: Path | None = None
         self._audio_key: str | None = None
         self._loaded_name: str | None = None
-        self._pending: str | tuple[str, Path, str] | None = None
+        self._pending: str | tuple[Path, str] | None = None
+
+        # directorio de sesión único (evita colisiones entre instancias)
+        # y limpieza de restos de sesiones que terminaron mal.
+        self._limpiar_temporales_antiguos()
+        self._session_dir = Path(tempfile.mkdtemp(prefix=PREFIJO_TEMPORAL))
 
         self._build_ui()
         self._refresh_voices_async()
@@ -75,10 +83,9 @@ class LectorApp(ctk.CTk):
         barra.grid(row=1, column=0, sticky="ew", padx=24, pady=(4, 6))
         barra.grid_columnconfigure(1, weight=1)
 
-        self._open_button = ctk.CTkButton(
+        ctk.CTkButton(
             barra, text="📂 Abrir archivo…", width=170, command=self._on_open
-        )
-        self._open_button.grid(row=0, column=0, padx=(0, 10))
+        ).grid(row=0, column=0, padx=(0, 10))
         self._file_label = ctk.CTkLabel(
             barra, text="Ningún archivo cargado", font=("Segoe UI", 12), text_color="#9a9a9a"
         )
@@ -104,7 +111,7 @@ class LectorApp(ctk.CTk):
         ctk.CTkLabel(controles, text="Velocidad:", font=("Segoe UI", 12)).grid(
             row=0, column=2, padx=(16, 6)
         )
-        self._rate_slider = ctk.CTkSlider(
+        ctk.CTkSlider(
             controles,
             from_=-50,
             to=50,
@@ -112,8 +119,7 @@ class LectorApp(ctk.CTk):
             variable=self._rate_var,
             width=170,
             command=self._on_rate_change,
-        )
-        self._rate_slider.grid(row=0, column=3, sticky="w")
+        ).grid(row=0, column=3, sticky="w")
         self._rate_label = ctk.CTkLabel(controles, text="+0%", font=("Segoe UI", 12), width=44)
         self._rate_label.grid(row=0, column=4, padx=(6, 0))
 
@@ -133,10 +139,9 @@ class LectorApp(ctk.CTk):
             botones, text="⏹ Detener", width=110, height=34, command=self._on_stop
         )
         self._stop_button.grid(row=0, column=2)
-        self._format_menu = ctk.CTkOptionMenu(
+        ctk.CTkOptionMenu(
             botones, values=["MP3", "MP4"], variable=self._format_var, width=84
-        )
-        self._format_menu.grid(row=0, column=3, padx=(16, 8))
+        ).grid(row=0, column=3, padx=(16, 8))
         self._save_button = ctk.CTkButton(
             botones, text="💾 Guardar audio…", width=160, height=34, command=self._on_save
         )
@@ -182,7 +187,7 @@ class LectorApp(ctk.CTk):
         if tipo == "voices":
             self._on_voices_ready(event[1])
         elif tipo == "loaded":
-            self._on_loaded(event[1], event[2])
+            self._on_loaded(event[1], event[2], event[3])
         elif tipo == "open_error":
             self._set_status("No se pudo abrir el archivo.")
             messagebox.showerror("Error al abrir", event[1])
@@ -199,6 +204,15 @@ class LectorApp(ctk.CTk):
         elif tipo == "save_error":
             self._on_save_error(event[1])
 
+    # ---- gestión de estado de los controles ----
+
+    def _sync_controls(self) -> None:
+        """Único lugar que decide qué botones están activos según el estado."""
+        ocupado = self._generating or self._exporting
+        self._read_button.configure(state="disabled" if ocupado else "normal")
+        self._save_button.configure(state="disabled" if ocupado else "normal")
+        self._stop_button.configure(text="⏹ Cancelar" if self._generating else "⏹ Detener")
+
     # ---- carga de voces ----
 
     def _refresh_voices_async(self) -> None:
@@ -214,12 +228,8 @@ class LectorApp(ctk.CTk):
         etiquetas = [v.label for v in voces]
         self._voice_menu.configure(values=etiquetas)
         actual = self._voice_var.get()
-        if actual in etiquetas:
-            pass
-        elif VOZ_POR_DEFECTO in etiquetas:
-            self._voice_var.set(VOZ_POR_DEFECTO)
-        else:
-            self._voice_var.set(etiquetas[0])
+        if actual not in etiquetas:
+            self._voice_var.set(VOZ_POR_DEFECTO if VOZ_POR_DEFECTO in etiquetas else etiquetas[0])
         if voces == tts.fallback_voices():
             self._set_status("Sin conexión: usando el catálogo básico de voces.")
         else:
@@ -249,6 +259,9 @@ class LectorApp(ctk.CTk):
             return
         self._set_status("Extrayendo texto…")
         nombre = Path(ruta).name
+        # secuencia: si se abren varios archivos, gana el ÚLTIMO elegido
+        self._open_seq += 1
+        secuencia = self._open_seq
 
         def worker() -> None:
             try:
@@ -259,11 +272,17 @@ class LectorApp(ctk.CTk):
             except Exception as exc:  # error no previsto al parsear
                 self._events.put(("open_error", f"Error inesperado al leer el archivo: {exc}"))
                 return
-            self._events.put(("loaded", nombre, texto))
+            self._events.put(("loaded", secuencia, nombre, texto))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_loaded(self, nombre: str, texto: str) -> None:
+    def _on_loaded(self, secuencia: int, nombre: str, texto: str) -> None:
+        if secuencia != self._open_seq:
+            return  # llegó un archivo abierto con posterioridad: ignorar
+        if self._generating:
+            # el documento nuevo reemplaza al anterior: cancelar su generación
+            self._pending = None
+            self._cancel_event.set()
         if self._playing:
             self._stop_playback()
         self._loaded_name = nombre
@@ -279,6 +298,9 @@ class LectorApp(ctk.CTk):
     def _on_read(self) -> None:
         if self._generating:
             self._set_status("Espera: todavía se está generando el audio…")
+            return
+        if self._exporting:
+            self._set_status("Espera a que termine la exportación en curso…")
             return
         texto = self._current_text()
         if not texto:
@@ -307,10 +329,10 @@ class LectorApp(ctk.CTk):
         if self._generating:
             self._cancel_event.set()
             self._set_status("Cancelando generación…")
-            return
         if self._playing:
             self._stop_playback()
-            self._set_status("Reproducción detenida.")
+            if not self._generating:
+                self._set_status("Reproducción detenida.")
 
     def _start_playback(self) -> None:
         if self._audio_file is None:
@@ -343,20 +365,29 @@ class LectorApp(ctk.CTk):
     def _audio_is_current(self, texto: str) -> bool:
         return self._audio_file is not None and self._audio_key == self._audio_key_for(texto)
 
-    def _generate_async(self, texto: str, action: str | tuple[str, Path, str]) -> None:
+    def _audio_path_for_key(self, key: str) -> Path:
+        """Nombre de archivo único por (texto, voz, velocidad).
+
+        Cada generación escribe un archivo distinto: una exportación o una
+        reproducción en curso nunca leen un archivo que se está reescribiendo.
+        """
+        stem = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+        return self._session_dir / f"{stem}.mp3"
+
+    def _generate_async(self, texto: str, action: str | tuple[Path, str]) -> None:
         # leer la voz y la velocidad AQUÍ (hilo principal): tkinter no es thread-safe
         voz = self._selected_voice().voice_id
         rate = tts.format_rate(self._rate_var.get())
         key = self._audio_key_for(texto)
+        if self._playing and key != self._audio_key:
+            self._stop_playback()  # el audio que suena ya no corresponde
         self._pending = action
         self._generating = True
         self._cancel_event = threading.Event()
-        self._read_button.configure(state="disabled")
-        self._save_button.configure(state="disabled")
-        self._stop_button.configure(text="⏹ Cancelar")
+        self._sync_controls()
         self._progress.set(0)
         self._set_status("Generando audio…")
-        salida = TEMP_DIR / "audio.mp3"
+        salida = self._audio_path_for_key(key)
 
         def worker() -> None:
             try:
@@ -382,42 +413,46 @@ class LectorApp(ctk.CTk):
         self._events.put(("progress", actual, total))
 
     def _on_progress(self, actual: int, total: int) -> None:
-        self._progress.set(actual / total if total else 0)
-        self._set_status(f"Generando audio… fragmento {actual} de {total}")
+        if self._generating:
+            self._progress.set(actual / total if total else 0)
+            self._set_status(f"Generando audio… fragmento {actual} de {total}")
 
     def _on_generation_done(self, key: str, path: Path) -> None:
         self._audio_file = path
         self._audio_key = key
         self._generating = False
-        self._read_button.configure(state="normal")
-        self._save_button.configure(state="normal")
-        self._stop_button.configure(text="⏹ Detener")
         self._progress.set(1)
+        self._sync_controls()
         pendiente = self._pending
         self._pending = None
+
+        if pendiente is not None and key != self._audio_key_for(self._current_text()):
+            # el usuario editó el texto o cambió la voz mientras se generaba
+            self._set_status("El texto o la voz cambiaron durante la generación: "
+                             "pulsa Leer de nuevo para oír la versión actual.")
+            return
+
         if pendiente == "play":
             self._start_playback()
-        elif isinstance(pendiente, tuple) and pendiente[0] == "save":
-            _, destino, formato = pendiente
-            self._set_status("Audio listo. Convirtiendo…")
+        elif isinstance(pendiente, tuple):
+            destino, formato = pendiente
+            self._set_status("Audio listo. Guardando…")
             self._export_async(destino, formato)
+        else:
+            self._set_status("Audio listo.")
 
     def _on_generation_cancelled(self) -> None:
         self._generating = False
         self._pending = None
-        self._read_button.configure(state="normal")
-        self._save_button.configure(state="normal")
-        self._stop_button.configure(text="⏹ Detener")
         self._progress.set(0)
+        self._sync_controls()
         self._set_status("Generación cancelada.")
 
     def _on_generation_error(self, mensaje: str) -> None:
         self._generating = False
         self._pending = None
-        self._read_button.configure(state="normal")
-        self._save_button.configure(state="normal")
-        self._stop_button.configure(text="⏹ Detener")
         self._progress.set(0)
+        self._sync_controls()
         self._set_status("No se pudo generar el audio.")
         messagebox.showerror(
             "Error al generar audio",
@@ -432,6 +467,9 @@ class LectorApp(ctk.CTk):
     def _on_save(self) -> None:
         if self._generating:
             self._set_status("Espera: todavía se está generando el audio…")
+            return
+        if self._exporting:
+            self._set_status("Espera a que termine la exportación en curso…")
             return
         texto = self._current_text()
         if not texto:
@@ -451,13 +489,14 @@ class LectorApp(ctk.CTk):
         if self._audio_is_current(texto):
             self._export_async(destino, formato)
         else:
-            self._generate_async(texto, action=("save", destino, formato))
+            self._generate_async(texto, action=(destino, formato))
 
     def _export_async(self, destino: Path, formato: str) -> None:
         origen = self._audio_file
         if origen is None:
             return
-        self._save_button.configure(state="disabled")
+        self._exporting = True
+        self._sync_controls()
         self._progress.configure(mode="indeterminate")
         self._progress.start()
 
@@ -478,18 +517,20 @@ class LectorApp(ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_save_done(self, destino: Path) -> None:
+        self._exporting = False
         self._progress.stop()
         self._progress.configure(mode="determinate")
         self._progress.set(1)
-        self._save_button.configure(state="normal")
+        self._sync_controls()
         self._set_status(f"Audio guardado en: {destino}")
         messagebox.showinfo("Guardado", f"El audio se guardó correctamente en:\n{destino}")
 
     def _on_save_error(self, mensaje: str) -> None:
+        self._exporting = False
         self._progress.stop()
         self._progress.configure(mode="determinate")
         self._progress.set(0)
-        self._save_button.configure(state="normal")
+        self._sync_controls()
         self._set_status("No se pudo guardar el audio.")
         messagebox.showerror("Error al guardar", mensaje)
 
@@ -498,6 +539,16 @@ class LectorApp(ctk.CTk):
     def _set_status(self, mensaje: str) -> None:
         self._status_label.configure(text=mensaje)
 
+    def _limpiar_temporales_antiguos(self) -> None:
+        """Borra restos de sesiones anteriores que terminaron mal (>24 h)."""
+        hace_un_dia = time.time() - 24 * 3600
+        for ruta in Path(tempfile.gettempdir()).glob(f"{PREFIJO_TEMPORAL}*"):
+            try:
+                if ruta.is_dir() and ruta.stat().st_mtime < hace_un_dia:
+                    shutil.rmtree(ruta, ignore_errors=True)
+            except OSError:
+                pass  # ruta inaccesible u ocupada: no es crítico
+
     def _on_close(self) -> None:
         self._cancel_event.set()
         try:
@@ -505,31 +556,48 @@ class LectorApp(ctk.CTk):
         except Exception:
             pass
         self.destroy()
-        shutil.rmtree(TEMP_DIR, ignore_errors=True)
+        shutil.rmtree(self._session_dir, ignore_errors=True)
 
 
 def _modo_verificacion() -> int:
     """Prueba automatizada del programa empaquetado (se invoca con --verificar).
 
-    Sintetiza un texto real, exporta MP3 y MP4 y devuelve 0 si todo funciona.
-    Pensado para validar el .exe de PyInstaller sin abrir la interfaz.
+    Ejercita toda la cadena: extracción de PDF (pymupdf), síntesis de voz
+    (edge-tts) y exportación MP3/MP4 (ffmpeg). Devuelve 0 si todo funciona.
+    En un .exe --windowed no hay consola: el diagnóstico se escribe en
+    'verificacion.log' junto al ejecutable.
     """
     import sys
-    import tempfile
 
-    tmp = Path(tempfile.gettempdir()) / "lector-voz-verificacion"
-    try:
-        texto = "Verificación del ejecutable: la lectura en voz alta funciona."
-        mp3 = tts.synthesize_to_mp3(texto, "es-ES-ElviraNeural", tmp / "verificacion.mp3")
-        mp4 = audio.export_mp4(mp3, tmp / "verificacion.mp4")
-        assert mp3.stat().st_size > 5000, "el MP3 quedó demasiado pequeño"
-        assert b"ftyp" in mp4.read_bytes()[:64], "el MP4 no es un contenedor válido"
-        return 0
-    except Exception as exc:
-        print(f"FALLO: {exc}", file=sys.stderr)
-        return 1
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    import pymupdf
+
+    with tempfile.TemporaryDirectory(prefix=f"{PREFIJO_TEMPORAL}verificar-") as tmp:
+        try:
+            # 1) generar un PDF al vuelo y extraer su texto
+            documento = pymupdf.open()
+            pagina = documento.new_page()
+            pagina.insert_text((72, 96), "Prueba de extracción del PDF.", fontsize=12)
+            ruta_pdf = Path(tmp) / "prueba.pdf"
+            documento.save(str(ruta_pdf))
+            documento.close()
+            texto = extractors.extract(ruta_pdf)
+            assert "extracción" in texto, "la extracción del PDF falló"
+
+            # 2) sintetizar voz y 3) exportar MP3/MP4
+            mp3 = tts.synthesize_to_mp3(texto, "es-ES-ElviraNeural", Path(tmp) / "verificacion.mp3")
+            mp4 = audio.export_mp4(mp3, Path(tmp) / "verificacion.mp4")
+            assert mp3.stat().st_size > 5000, "el MP3 quedó demasiado pequeño"
+            assert b"ftyp" in mp4.read_bytes()[:64], "el MP4 no es un contenedor válido"
+            return 0
+        except Exception as exc:
+            mensaje = f"FALLO: {exc}"
+            try:
+                log = Path(sys.executable).with_name("verificacion.log")
+                log.write_text(mensaje, encoding="utf-8")
+            except OSError:
+                pass
+            print(mensaje, file=sys.stderr)
+            return 1
 
 
 def main() -> None:

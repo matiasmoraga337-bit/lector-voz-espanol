@@ -6,6 +6,7 @@ import pymupdf
 import pytest
 from docx import Document
 
+from src import extractors
 from src.extractors import ExtractionError, extract, extract_docx, extract_pdf, extract_txt
 
 TEXTO = "El café de la mañana estaba frío. ¡Qué desastre!\n¿Traerás más pan?"
@@ -26,9 +27,9 @@ def crear_docx(tmp_path: Path, parrafos: list[str], tabla: list[list[str]] | Non
         doc.add_paragraph(parrafo)
     if tabla:
         t = doc.add_table(rows=len(tabla), cols=len(tabla[0]))
-        for fila in tabla:
-            for celda, valor in enumerate(fila):
-                t.rows[tabla.index(fila)].cells[celda].text = valor
+        for fila, valores in enumerate(tabla):
+            for celda, valor in enumerate(valores):
+                t.rows[fila].cells[celda].text = valor
     archivo = tmp_path / "prueba.docx"
     doc.save(str(archivo))
     return archivo
@@ -128,3 +129,61 @@ def test_extract_ignora_mayusculas_en_extension(tmp_path):
     renombrado = archivo.with_name("PRUEBA.TXT")
     archivo.rename(renombrado)
     assert "café" in extract(renombrado)
+
+
+# ---- límites de recurso (protección ante documentos gigantes o maliciosos) ----
+
+
+def test_txt_con_byte_nulo_lanza_error(tmp_path):
+    archivo = tmp_path / "binario.txt"
+    archivo.write_bytes(b"hola\x00mundo")
+    with pytest.raises(ExtractionError, match="binario"):
+        extract(archivo)
+
+
+def test_txt_utf16_con_bom(tmp_path):
+    archivo = tmp_path / "utf16.txt"
+    archivo.write_text("Día de ñandú.", encoding="utf-16")
+    assert "ñandú" in extract(archivo)
+
+
+def test_tamano_maximo_de_archivo(tmp_path, monkeypatch):
+    monkeypatch.setattr(extractors, "MAX_FILE_BYTES", 10)
+    archivo = crear_txt(tmp_path, "Este texto pesa mas de diez bytes en disco.")
+    with pytest.raises(ExtractionError, match="límite"):
+        extract(archivo)
+
+
+def test_pdf_con_demasiadas_paginas(tmp_path, monkeypatch):
+    monkeypatch.setattr(extractors, "MAX_PDF_PAGES", 1)
+    archivo = crear_pdf(tmp_path, ["Página uno", "Página dos"])
+    with pytest.raises(ExtractionError, match="páginas"):
+        extract(archivo)
+
+
+def test_pdf_con_demasiado_texto(tmp_path, monkeypatch):
+    monkeypatch.setattr(extractors, "MAX_TEXT_CHARS", 10)
+    archivo = crear_pdf(tmp_path, ["Texto de mas de diez caracteres."])
+    with pytest.raises(ExtractionError, match="caracteres"):
+        extract(archivo)
+
+
+def test_docx_con_demasiado_texto(tmp_path, monkeypatch):
+    monkeypatch.setattr(extractors, "MAX_TEXT_CHARS", 10)
+    archivo = crear_docx(tmp_path, [TEXTO])
+    with pytest.raises(ExtractionError, match="caracteres"):
+        extract(archivo)
+
+
+def test_docx_zip_bomb_guard(tmp_path, monkeypatch):
+    archivo = crear_docx(tmp_path, ["Contenido normal."])
+    monkeypatch.setattr(extractors, "MAX_DOCX_UNCOMPRESSED_BYTES", 10)
+    with pytest.raises(ExtractionError, match="descomprimido"):
+        extract(archivo)
+
+
+def test_docx_invalido_lanza_error_claro(tmp_path):
+    archivo = tmp_path / "falso.docx"
+    archivo.write_bytes(b"esto no es un zip")
+    with pytest.raises(ExtractionError, match="no es un archivo .docx válido"):
+        extract(archivo)

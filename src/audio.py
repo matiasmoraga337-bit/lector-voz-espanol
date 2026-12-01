@@ -56,8 +56,10 @@ def export_mp4(source: str | Path, destination: str | Path, bitrate: str = "192k
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=600)
     except subprocess.TimeoutExpired as exc:
+        destination.unlink(missing_ok=True)  # no dejar un MP4 a medias
         raise AudioExportError("La conversión a MP4 tardó demasiado.") from exc
     except subprocess.CalledProcessError as exc:
+        destination.unlink(missing_ok=True)
         detalle = exc.stderr.decode(errors="replace").strip()[-400:] if exc.stderr else ""
         raise AudioExportError(f"FFmpeg falló al convertir a MP4: {detalle}") from exc
 

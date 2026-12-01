@@ -119,3 +119,21 @@ def test_cancelacion_previa_no_toca_red_ni_archivo(tmp_path):
             "Texto de prueba.", "es-ES-ElviraNeural", salida, cancel_event=evento
         )
     assert not salida.exists()
+
+
+def test_fallo_a_media_sintesis_elimina_archivo_parcial(tmp_path, monkeypatch):
+    """Si la red falla a mitad de la síntesis, no queda un MP3 a medias."""
+
+    class ComunicadoFalso:
+        def __init__(self, texto: str, voz: str, rate: str = "+0%") -> None:
+            self.texto = texto
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"\xff\xfb\x90" + b"x" * 200}
+            raise OSError("sin red a mitad de la sintesis")
+
+    monkeypatch.setattr(tts.edge_tts, "Communicate", ComunicadoFalso)
+    salida = tmp_path / "parcial.mp3"
+    with pytest.raises(OSError, match="mitad"):
+        tts.synthesize_to_mp3("Frase de prueba.", "es-ES-ElviraNeural", salida)
+    assert not salida.exists()
