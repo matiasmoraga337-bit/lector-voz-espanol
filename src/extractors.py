@@ -23,8 +23,33 @@ class ExtractionError(Exception):
     """No se pudo extraer texto del archivo."""
 
 
+def _unir_lineas_envueltas(texto_bloque: str) -> str:
+    """Reúne en un párrafo continuo las líneas cortadas por el ancho de página.
+
+    Los PDFs guardan el salto visual de cada línea; leído en voz alta suena
+    entrecortado. Se unen las líneas con espacios y se recompone la palabra
+    cortada por guion de fin de línea ("desarro-\\nllo" → "desarrollo"),
+    siempre que la línea siguiente empiece en minúscula (un guion seguido de
+    mayúscula o cifra se considera legítimo y se conserva).
+    """
+    lineas = [linea.strip() for linea in texto_bloque.splitlines() if linea.strip()]
+    if not lineas:
+        return ""
+    acumulado = lineas[0]
+    for linea in lineas[1:]:
+        if acumulado.endswith("-") and linea[:1].islower():
+            acumulado = acumulado[:-1] + linea  # palabra cortada por guion
+        else:
+            acumulado = f"{acumulado} {linea}"
+    return acumulado
+
+
 def extract_pdf(path: Path) -> str:
-    """Extrae el texto de las páginas de un PDF (con límites de páginas/caracteres)."""
+    """Extrae el texto del PDF por párrafos reales (bloques de la página).
+
+    Cada bloque es un párrafo tal como lo diseñó el autor; sus líneas internas
+    se reúnen para que la lectura en voz alta fluya sin cortes artificiales.
+    """
     try:
         doc = pymupdf.open(path)
     except Exception as exc:
@@ -39,22 +64,25 @@ def extract_pdf(path: Path) -> str:
             )
         try:
             for page in doc:
-                texto_pagina = page.get_text().strip()
-                if not texto_pagina:
-                    continue
-                total += len(texto_pagina)
-                if total > MAX_TEXT_CHARS:
-                    raise ExtractionError(
-                        "El texto del PDF supera el límite de "
-                        f"{MAX_TEXT_CHARS} caracteres. Divide el documento en partes."
-                    )
-                partes.append(texto_pagina)
+                for bloque in page.get_text("blocks", sort=True):
+                    if bloque[6] != 0:  # 0 = texto; ignora bloques de imagen
+                        continue
+                    texto_bloque = _unir_lineas_envueltas(bloque[4])
+                    if not texto_bloque:
+                        continue
+                    total += len(texto_bloque)
+                    if total > MAX_TEXT_CHARS:
+                        raise ExtractionError(
+                            "El texto del PDF supera el límite de "
+                            f"{MAX_TEXT_CHARS} caracteres. Divide el documento en partes."
+                        )
+                    partes.append(texto_bloque)
         except ExtractionError:
             raise
         except Exception as exc:
             raise ExtractionError(f"No se pudo leer el contenido del PDF: {exc}") from exc
 
-    texto = "\n\n".join(part for part in partes if part).strip()
+    texto = "\n\n".join(partes).strip()
     if not texto:
         raise ExtractionError(
             "El PDF no contiene texto extraíble (probablemente sea un documento escaneado)."

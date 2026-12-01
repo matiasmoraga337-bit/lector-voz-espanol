@@ -24,10 +24,14 @@ DOCX_PARRAFOS = [
 ]
 DOCX_TABLA = [["Tarea", "Estado"], ["Escribir el guion", "Completado"]]
 
-PDF_LINEAS = [
-    "Lector de Voz Español",
-    "Prueba de lectura: mañana, niño, corazón, ¿estás listo?",
+PDF_TITULO = "Lector de Voz Español"
+PDF_PARRAFO_ENVUELTO = [
+    "Este párrafo es lo bastante largo para que un PDF real lo envuelva en",
+    "varias líneas visuales. La extracción debe reunirlo en una sola frase",
+    "fluida, recomponiendo incluso una palabra cortada como desarro-",
+    "llo para que la voz no suene entrecortada.",
 ]
+PDF_PARRAFO_CORTO = "Segundo párrafo: mañana, niño, corazón, ¿estás listo?"
 
 
 def main() -> None:
@@ -46,8 +50,12 @@ def main() -> None:
 
     pdf = pymupdf.open()
     pagina = pdf.new_page()
-    pagina.insert_text((72, 96), PDF_LINEAS[0], fontsize=18)
-    pagina.insert_text((72, 140), PDF_LINEAS[1], fontsize=12)
+    pagina.insert_text((72, 90), PDF_TITULO, fontsize=18)
+    for i, linea in enumerate(PDF_PARRAFO_ENVUELTO):
+        pagina.insert_text((72, 130 + i * 15), linea, fontsize=11)
+    pagina.insert_text(
+        (72, 130 + len(PDF_PARRAFO_ENVUELTO) * 15 + 12), PDF_PARRAFO_CORTO, fontsize=11
+    )
     pdf.save(str(CARPETA / "ejemplo.pdf"))
     pdf.close()
 

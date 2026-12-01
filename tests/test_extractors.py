@@ -104,6 +104,35 @@ def test_pdf_sin_texto_lanza_error(tmp_path):
         extract_pdf(archivo)
 
 
+def test_pdf_reune_lineas_envueltas(tmp_path):
+    """Un párrafo que envuelve en varias líneas debe salir continuo."""
+    pagina = (
+        "Este párrafo ocupa en el PDF varias\n"
+        "líneas visuales y contiene una palabra corta-\n"
+        "da por guion de fin de línea."
+    )
+    archivo = crear_pdf(tmp_path, [pagina])
+    texto = extract_pdf(archivo)
+    assert "\n" not in texto, "el párrafo envuelto salió cortado"
+    assert "varias líneas visuales" in texto  # líneas unidas con espacio
+    assert "cortada por guion" in texto  # palabra recomuesta
+
+
+def test_pdf_conserva_guiones_legitimos(tmp_path):
+    """Un guion seguido de cifra no se recomposta (p. ej. rangos de años)."""
+    pagina = "Rango de años 2020-\n2021 en cifras."
+    archivo = crear_pdf(tmp_path, [pagina])
+    texto = extract_pdf(archivo)
+    assert "2020- 2021" in texto
+
+
+def test_pdf_separa_parrafos_reales(tmp_path):
+    """Los párrafos de verdad siguen separados (pausa natural al leer)."""
+    archivo = crear_pdf(tmp_path, ["Primer párrafo.", "Segundo párrafo."])
+    texto = extract_pdf(archivo)
+    assert "Primer párrafo.\n\nSegundo párrafo." in texto
+
+
 # ---- despachador extract() ----
 
 

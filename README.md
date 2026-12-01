@@ -9,6 +9,7 @@ Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **
 ## ✨ Características
 
 - 📄 **Lee PDF, DOCX y TXT** — extrae el texto y lo muestra en un panel editable antes de leerlo.
+- 🌊 **Lectura fluida de PDFs** — los párrafos que el PDF corta en varias líneas se reúnen automáticamente (incluidas las palabras partidas por guion), así la voz no suena entrecortada; las pausas solo van donde el autor puso párrafos.
 - 🗣️ **Voces neuronales en español** — decenas de voces de España, México, Argentina, Colombia, Chile, Perú y más, masculinas y femeninas. Eliges la que prefieras.
 - 🎙️ **Modo locutor** — activa un interruptor y la voz gana cuerpo: tono más profundo y ritmo pausado, sobre cualquier voz que elijas. Ideal para audiolibros y narración.
 - ⏩ **Control de velocidad** — de −50 % a +50 %.
