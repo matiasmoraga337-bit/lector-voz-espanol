@@ -1,0 +1,36 @@
+# CI: lint y tests unitarios en cada push a main y en cada Pull Request.
+# Los tests de integración (marcados "integration") requieren internet y llaman al
+# servicio real de Microsoft Edge TTS; se excluyen del CI para mantenerlo rápido y
+# estable. Se ejecutan localmente antes de cada release: pytest -m integration
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint-y-tests:
+    name: Lint y tests unitarios
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests unitarios
+        run: pytest -m "not integration" -v

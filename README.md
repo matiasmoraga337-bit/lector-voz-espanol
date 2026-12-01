@@ -1,5 +1,7 @@
 # 🔊 Lector de Voz Español
 
+[![CI](https://github.com/matiasmoraga337-bit/lector-voz-espanol/actions/workflows/ci.yml/badge.svg)](https://github.com/matiasmoraga337-bit/lector-voz-espanol/actions/workflows/ci.yml)
+
 Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **PDF, Word (.docx) y texto**, con **voces naturales en español** (masculinas y femeninas de más de 20 países), y te deja **guardar el audio en MP3 o MP4**.
 
 ![Captura de la aplicación](docs/captura.png)
@@ -110,6 +112,8 @@ Comandos verificados:
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed `
   --name LectorVozEspanol --collect-all customtkinter --paths . src/app.py
 ```
+
+Además, **cada push a `main` y cada Pull Request ejecutan automáticamente el lint y los tests unitarios en GitHub Actions** (badge de estado arriba).
 
 ## 📚 Tecnologías
 
