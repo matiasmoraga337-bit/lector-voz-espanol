@@ -24,7 +24,7 @@ Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **
 ### Opción A: descargar el ejecutable (recomendada)
 
 1. Ve a la sección **[Releases](../../releases)** de este repositorio.
-2. Descarga `LectorVozEspanol.exe` (v1.0.0).
+2. Descarga `LectorVozEspanol.exe` (la versión marcada como *Latest*).
 3. Ábrelo. No necesita Python ni ninguna instalación previa.
 
 > Para exportar en **MP4** necesitas [FFmpeg](https://ffmpeg.org) instalado en el equipo
