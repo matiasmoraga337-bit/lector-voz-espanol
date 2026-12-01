@@ -1,0 +1,17 @@
+# Entorno
+.venv/
+__pycache__/
+*.pyc
+
+# Herramientas
+.pytest_cache/
+.ruff_cache/
+
+# Empaquetado
+build/
+dist/
+*.spec
+
+# Audio generado (no se commitea)
+*.mp3
+*.mp4
