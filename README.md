@@ -1,0 +1,116 @@
+# 🔊 Lector de Voz Español
+
+Aplicación de escritorio para **Windows** que lee en voz alta tus documentos **PDF, Word (.docx) y texto**, con **voces naturales en español** (masculinas y femeninas de más de 20 países), y te deja **guardar el audio en MP3 o MP4**.
+
+![Captura de la aplicación](docs/captura.png)
+
+## ✨ Características
+
+- 📄 **Lee PDF, DOCX y TXT** — extrae el texto y lo muestra en un panel editable antes de leerlo.
+- 🗣️ **Voces neuronales en español** — decenas de voces de España, México, Argentina, Colombia, Chile, Perú y más, masculinas y femeninas. Eliges la que prefieras.
+- ⏩ **Control de velocidad** — de −50 % a +50 %.
+- ▶️ **Reproducción integrada** — Lee, Pausa/Reanuda y Detén sin salir de la app.
+- 💾 **Exporta el audio** — guarda el audio generado como **MP3** o **MP4** donde quieras.
+- 📊 **Barra de progreso y cancelación** — los textos largos no congelan la ventana y puedes cancelar en cualquier momento.
+- 🌑 Interfaz moderna en **modo oscuro**, completamente **en español**.
+
+## ⬇️ Instalación
+
+### Opción A: descargar el ejecutable (recomendada)
+
+1. Ve a la sección **[Releases](../../releases)** de este repositorio.
+2. Descarga `LectorVozEspanol.exe` (v1.0.0).
+3. Ábrelo. No necesita Python ni ninguna instalación previa.
+
+> Para exportar en **MP4** necesitas [FFmpeg](https://ffmpeg.org) instalado en el equipo
+> (por ejemplo con `winget install --id Gyan.FFmpeg`). Para MP3 y la lectura en voz alta
+> **no hace falta nada más**.
+
+### Opción B: desde el código
+
+Requisitos: [Python 3.12+](https://www.python.org/downloads/) y conexión a internet.
+
+```powershell
+git clone https://github.com/matiasmoraga337-bit/lector-voz-espanol.git
+cd lector-voz-espanol
+
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+
+.venv\Scripts\python.exe -m src.app
+```
+
+## 📖 Uso
+
+1. Pulsa **📂 Abrir archivo…** y elige un PDF, un DOCX o un TXT (o escribe/pega texto directamente).
+2. Revisa el texto extraído — puedes editarlo antes de generarlo.
+3. Elige la **voz** y la **velocidad**.
+4. Pulsa **▶ Leer en voz alta**. Usa **⏸ Pausar** y **⏹ Detener** cuando quieras.
+5. Para guardar el audio, elige **MP3** o **MP4**, pulsa **💾 Guardar audio…** y selecciona la carpeta.
+
+En la carpeta [`muestras/`](muestras) hay documentos de ejemplo para probar la app.
+
+## 🗣️ Voces incluidas
+
+El selector agrupa las voces por país y género. Algunas de las disponibles:
+
+| País | Mujer | Hombre |
+|---|---|---|
+| España | Elvira | Álvaro |
+| México | Dalia | Jorge |
+| Argentina | Elena | Tomás |
+| Colombia | Salomé | Gonzalo |
+| Chile | Catalina | Lorenzo |
+| Perú | Camila | Alex |
+| EE. UU. (español) | Paloma | Alonso |
+
+La lista completa se descarga automáticamente al abrir la app (hay más de 20 voces). Sin conexión, se usa un catálogo básico.
+
+## 🔒 Privacidad y requisitos
+
+- **La síntesis de voz usa internet:** el texto se envía al servicio público y gratuito de Microsoft Edge TTS para generar el audio con voces neuronales. No se envía nada más ni se guardan datos.
+- La **lista de voces** también se descarga online; sin conexión funciona con las voces del catálogo básico.
+
+## ⚠️ Limitaciones conocidas
+
+- PDFs **escaneados** (solo imágenes, sin capa de texto) no se pueden leer; la app lo avisa. No incluye OCR.
+- Archivos **.doc** antiguos (previos a Word 2007): conviértelos a `.docx` primero.
+- La exportación **MP4** requiere FFmpeg instalado en el equipo.
+
+## 🛠️ Desarrollo
+
+Estructura del proyecto:
+
+```
+src/
+├── app.py          # Interfaz gráfica (CustomTkinter)
+├── extractors.py   # Extracción de texto: PDF, DOCX y TXT
+├── tts.py          # Síntesis de voz (edge-tts): voces, fragmentación, MP3
+└── audio.py        # Exportación MP3/MP4 (ffmpeg) y reproducción (pygame)
+tests/              # Tests unitarios y de integración
+tools/              # Utilidades: muestras, capturas, E2E de la GUI
+```
+
+Comandos verificados:
+
+```powershell
+.venv\Scripts\pip install -r requirements.txt -r requirements-dev.txt
+
+.venv\Scripts\python.exe -m ruff check .                 # lint
+.venv\Scripts\python.exe -m pytest -m "not integration"  # tests unitarios
+.venv\Scripts\python.exe -m pytest -m integration       # tests reales (internet)
+.venv\Scripts\python.exe tools\verificar_gui.py          # E2E de la interfaz
+
+# Empaquetar .exe
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed `
+  --name LectorVozEspanol --collect-all customtkinter --paths . src/app.py
+```
+
+## 📚 Tecnologías
+
+- [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) — interfaz gráfica moderna
+- [edge-tts](https://github.com/rany2/edge-tts) — voces neuronales de Microsoft Edge (gratuitas)
+- [PyMuPDF](https://github.com/pymupdf/PyMuPDF) — lectura de PDF
+- [python-docx](https://github.com/python-openxml/python-docx) — lectura de Word
+- [pygame](https://www.pygame.org) — reproducción de audio
+- [FFmpeg](https://ffmpeg.org) — exportación MP4
