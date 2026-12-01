@@ -47,6 +47,9 @@ class LectorApp(ctk.CTk):
         self._audio_key: str | None = None
         self._loaded_name: str | None = None
         self._pending: str | tuple[Path, str] | None = None
+        self._duration = 0.0
+        self._scrub_pending: float | None = None
+        self._scrub_job: str | None = None
 
         # directorio de sesión único (evita colisiones entre instancias)
         # y limpieza de restos de sesiones que terminaron mal.
@@ -63,7 +66,7 @@ class LectorApp(ctk.CTk):
 
     def _build_ui(self) -> None:
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_rowconfigure(2, weight=1, minsize=220)  # el panel de texto nunca colapsa
 
         encabezado = ctk.CTkFrame(self, fg_color="transparent")
         encabezado.grid(row=0, column=0, sticky="ew", padx=24, pady=(18, 4))
@@ -123,7 +126,7 @@ class LectorApp(ctk.CTk):
         self._rate_label = ctk.CTkLabel(controles, text="+0%", font=("Segoe UI", 12), width=44)
         self._rate_label.grid(row=0, column=4, padx=(6, 0))
 
-        botones = ctk.CTkFrame(self, fg_color="transparent")
+        botones = ctk.CTkFrame(controles, fg_color="transparent")
         botones.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(8, 0))
         botones.grid_columnconfigure(4, weight=1)
 
@@ -147,8 +150,42 @@ class LectorApp(ctk.CTk):
         )
         self._save_button.grid(row=0, column=5, sticky="e")
 
+        reproduccion = ctk.CTkFrame(self, fg_color="transparent")
+        reproduccion.grid(row=4, column=0, sticky="ew", padx=24, pady=(6, 0))
+        reproduccion.grid_columnconfigure(1, weight=1)
+
+        self._back_button = ctk.CTkButton(
+            reproduccion,
+            text="⏪ 10 s",
+            width=80,
+            height=28,
+            state="disabled",
+            command=lambda: self._seek_relativo(-10),
+        )
+        self._back_button.grid(row=0, column=0, padx=(0, 8))
+
+        self._seek_slider = ctk.CTkSlider(
+            reproduccion, from_=0, to=1, state="disabled", command=self._on_scrub
+        )
+        self._seek_slider.grid(row=0, column=1, sticky="ew")
+
+        self._fwd_button = ctk.CTkButton(
+            reproduccion,
+            text="10 s ⏩",
+            width=80,
+            height=28,
+            state="disabled",
+            command=lambda: self._seek_relativo(10),
+        )
+        self._fwd_button.grid(row=0, column=2, padx=(8, 8))
+
+        self._time_label = ctk.CTkLabel(
+            reproduccion, text="0:00 / 0:00", font=("Segoe UI", 12), width=100, anchor="e"
+        )
+        self._time_label.grid(row=0, column=3)
+
         pie = ctk.CTkFrame(self, fg_color="transparent")
-        pie.grid(row=4, column=0, sticky="ew", padx=24, pady=(2, 12))
+        pie.grid(row=5, column=0, sticky="ew", padx=24, pady=(2, 12))
 
         self._progress = ctk.CTkProgressBar(pie)
         self._progress.set(0)
@@ -180,6 +217,18 @@ class LectorApp(ctk.CTk):
         if self._playing and not self._paused and not audio.is_busy():
             self._playing = False
             self._set_status("Reproducción finalizada.")
+        elif (
+            self._playing
+            and not self._paused
+            and self._duration > 0
+            and self._scrub_pending is None
+        ):
+            posicion = audio.get_position_seconds()
+            self._seek_slider.set(min(posicion, self._duration))
+            self._time_label.configure(
+                text=f"{audio.formatear_tiempo(posicion)} / "
+                f"{audio.formatear_tiempo(self._duration)}"
+            )
         self.after(100, self._poll_events)
 
     def _dispatch(self, event: tuple) -> None:
@@ -345,6 +394,7 @@ class LectorApp(ctk.CTk):
         self._playing = True
         self._paused = False
         self._pause_button.configure(text="⏸ Pausar")
+        self._seek_slider.set(0)
         self._set_status("Reproduciendo en voz alta… (⏸ para pausar)")
 
     def _stop_playback(self) -> None:
@@ -352,6 +402,100 @@ class LectorApp(ctk.CTk):
         self._playing = False
         self._paused = False
         self._pause_button.configure(text="⏸ Pausar")
+        if self._duration > 0:
+            self._seek_slider.set(0)
+            self._time_label.configure(
+                text=f"0:00 / {audio.formatear_tiempo(self._duration)}"
+            )
+
+    # ---- barra de posición (buscar, adelantar, retroceder) ----
+
+    def _on_scrub(self, valor: float) -> None:
+        """Arrastre del slider: refresca el tiempo y aplaza la búsqueda real."""
+        if self._duration <= 0:
+            return
+        self._scrub_pending = max(0.0, min(float(valor), self._duration))
+        self._time_label.configure(
+            text=f"{audio.formatear_tiempo(self._scrub_pending)} / "
+            f"{audio.formatear_tiempo(self._duration)}"
+        )
+        if self._scrub_job is not None:
+            self.after_cancel(self._scrub_job)
+        self._scrub_job = self.after(150, self._ejecutar_scrub)
+
+    def _ejecutar_scrub(self) -> None:
+        """Ejecuta la búsqueda cuando el arrastre se detiene 150 ms."""
+        self._scrub_job = None
+        pendiente = self._scrub_pending
+        self._scrub_pending = None
+        if pendiente is not None:
+            self._seek(pendiente)
+
+    def _seek(self, segundos: float) -> None:
+        """Salta a un punto exacto del audio (en pausa, reproducción o parado)."""
+        if self._audio_file is None or self._duration <= 0:
+            return
+        posicion = max(0.0, min(segundos, self._duration))
+        try:
+            audio.seek_playback(posicion)
+        except audio.AudioExportError as exc:
+            messagebox.showerror("Error de audio", str(exc))
+            return
+        self._seek_slider.set(posicion)
+        self._time_label.configure(
+            text=f"{audio.formatear_tiempo(posicion)} / "
+            f"{audio.formatear_tiempo(self._duration)}"
+        )
+        if audio.esta_pausado():
+            self._set_status(f"En pausa en {audio.formatear_tiempo(posicion)}.")
+        elif audio.is_busy():
+            self._playing = True
+            self._paused = False
+            self._pause_button.configure(text="⏸ Pausar")
+
+    def _seek_relativo(self, delta: int) -> None:
+        """Salta `delta` segundos desde la posición actual (botones ⏪/⏩)."""
+        if self._audio_file is None or self._duration <= 0:
+            return
+        if self._playing or self._paused:
+            base = audio.get_position_seconds()
+        else:
+            base = 0.0
+        self._seek(base + delta)
+
+    def _activar_controles_reproduccion(self) -> None:
+        """Habilita la barra de posición con la duración del audio actual."""
+        try:
+            self._duration = audio.get_duration_seconds(self._audio_file)
+        except (audio.AudioExportError, TypeError):
+            self._duration = 0.0
+        if self._duration > 0:
+            self._seek_slider.configure(
+                to=self._duration, number_of_steps=max(1, int(self._duration)), state="normal"
+            )
+            self._back_button.configure(state="normal")
+            self._fwd_button.configure(state="normal")
+        else:
+            self._seek_slider.configure(to=1, state="disabled")
+            self._back_button.configure(state="disabled")
+            self._fwd_button.configure(state="disabled")
+        self._seek_slider.set(0)
+        self._time_label.configure(
+            text=f"0:00 / {audio.formatear_tiempo(self._duration)}"
+        )
+
+    def _resetear_controles_reproduccion(self) -> None:
+        """Deja la barra de posición inerte (sin audio válido)."""
+        self._duration = 0.0
+        self._scrub_pending = None
+        if self._scrub_job is not None:
+            self.after_cancel(self._scrub_job)
+            self._scrub_job = None
+        self._seek_slider.configure(to=1, state="disabled")
+        self._seek_slider.set(0)
+        self._back_button.configure(state="disabled")
+        self._fwd_button.configure(state="disabled")
+        self._time_label.configure(text="0:00 / 0:00")
 
     # ---- generación de audio ----
 
@@ -423,6 +567,7 @@ class LectorApp(ctk.CTk):
         self._generating = False
         self._progress.set(1)
         self._sync_controls()
+        self._activar_controles_reproduccion()
         pendiente = self._pending
         self._pending = None
 
@@ -446,6 +591,7 @@ class LectorApp(ctk.CTk):
         self._pending = None
         self._progress.set(0)
         self._sync_controls()
+        self._resetear_controles_reproduccion()
         self._set_status("Generación cancelada.")
 
     def _on_generation_error(self, mensaje: str) -> None:
@@ -453,6 +599,7 @@ class LectorApp(ctk.CTk):
         self._pending = None
         self._progress.set(0)
         self._sync_controls()
+        self._resetear_controles_reproduccion()
         self._set_status("No se pudo generar el audio.")
         messagebox.showerror(
             "Error al generar audio",
@@ -551,6 +698,9 @@ class LectorApp(ctk.CTk):
 
     def _on_close(self) -> None:
         self._cancel_event.set()
+        if self._scrub_job is not None:
+            self.after_cancel(self._scrub_job)
+            self._scrub_job = None
         try:
             self._stop_playback()
         except Exception:

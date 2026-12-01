@@ -1,4 +1,12 @@
-"""Exportación de audio (MP3/MP4 con ffmpeg) y reproducción con pygame."""
+"""Exportación de audio (MP3/MP4 con ffmpeg) y reproducción con pygame.
+
+La reproducción mantiene estado interno (posición actual y pausa) para
+permitir buscar en el audio: adelantar, retroceder o empezar donde quieras.
+pygame/SDL_mixer no ofrece posición real ni búsqueda directa en MP3, así
+que se lleva la cuenta aquí: cada play() parte de un offset conocido y la
+posición es offset + tiempo reproducido; buscar consiste en relanzar el
+stream desde el punto elegido (método estándar para MP3).
+"""
 
 from __future__ import annotations
 
@@ -68,9 +76,40 @@ def export_mp4(source: str | Path, destination: str | Path, bitrate: str = "192k
     return destination
 
 
+# ---- duración y formato de tiempo ----
+
+
+def formatear_tiempo(segundos: float) -> str:
+    """Convierte segundos a texto 'm:ss' para la interfaz."""
+    total = max(0, int(round(segundos)))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def get_duration_seconds(path: str | Path) -> float:
+    """Duración total del MP3, leída con mutagen (sin decodificar el audio)."""
+    from mutagen.mp3 import MP3 as Mp3Meta
+
+    path = Path(path)
+    if not path.is_file():
+        raise AudioExportError(f"No existe el audio: {path}")
+    try:
+        return float(Mp3Meta(str(path)).info.length)
+    except Exception as exc:
+        raise AudioExportError(f"No se pudo leer la duración del audio: {exc}") from exc
+
+
 # ---- reproducción (pygame.mixer) ----
 
 _player_ready = False
+
+# estado interno de reproducción: posición actual y pausa
+_state: dict = {
+    "path": None,  # último archivo cargado
+    "loaded": False,  # ¿hay música cargada en el mezclador?
+    "offset": 0.0,  # segundo desde el que partió el último play()
+    "paused": False,  # ¿está en pausa?
+    "pos_pausa": 0.0,  # posición capturada al pausar / a reanudar
+}
 
 
 def init_player() -> None:
@@ -85,40 +124,102 @@ def init_player() -> None:
     _player_ready = True
 
 
-def play_file(path: str | Path) -> None:
-    """Reproduce un archivo de audio desde el principio."""
+def play_file(path: str | Path, start: float = 0.0) -> None:
+    """Carga un archivo y lo reproduce desde `start` segundos."""
     init_player()
-    stop_playback()
+    path = Path(path)
     try:
+        pygame.mixer.music.stop()
         pygame.mixer.music.load(str(path))
-        pygame.mixer.music.play()
+        pygame.mixer.music.play(0, max(0.0, float(start)))
     except pygame.error as exc:
         raise AudioExportError(f"No se pudo reproducir el audio: {exc}") from exc
+    _state["path"] = path
+    _state["loaded"] = True
+    _state["offset"] = max(0.0, float(start))
+    _state["paused"] = False
+
+
+def get_position_seconds() -> float:
+    """Posición actual dentro del archivo, en segundos."""
+    if _state["paused"]:
+        return _state["pos_pausa"]
+    if not is_busy():
+        return _state["offset"]
+    transcurrido_ms = pygame.mixer.music.get_pos()
+    if transcurrido_ms < 0:
+        return _state["offset"]
+    return _state["offset"] + transcurrido_ms / 1000.0
+
+
+def esta_pausado() -> bool:
+    """True si la reproducción está en pausa (según el estado interno)."""
+    return _state["paused"]
 
 
 def pause_playback() -> None:
-    """Pausa la reproducción actual."""
+    """Pausa y captura la posición actual para poder reanudar exactamente ahí."""
+    if not is_busy() or _state["paused"]:
+        return
+    _state["pos_pausa"] = get_position_seconds()
     try:
         pygame.mixer.music.pause()
     except pygame.error:
         pass
+    _state["paused"] = True
 
 
 def resume_playback() -> None:
-    """Reanuda la reproducción pausada."""
+    """Reanuda desde la posición capturada (relanza el stream: determinista)."""
+    if not _state["paused"] or not _state["loaded"]:
+        return
     try:
-        pygame.mixer.music.unpause()
+        pygame.mixer.music.play(0, _state["pos_pausa"])
     except pygame.error:
-        pass
+        return
+    _state["offset"] = _state["pos_pausa"]
+    _state["paused"] = False
+
+
+def seek_playback(segundos: float) -> None:
+    """Salta a `segundos` del archivo.
+
+    - en pausa: fija el punto de reanudación (sigue en pausa)
+    - reproduciendo: relanza desde ahí al instante
+    - detenido: recarga el archivo y empieza a sonar desde ahí
+    """
+    if not _state["loaded"] and _state["path"] is None:
+        raise AudioExportError("No hay ningún audio cargado para buscar.")
+    posicion = max(0.0, float(segundos))
+
+    if _state["paused"]:
+        _state["pos_pausa"] = posicion
+        return
+
+    if not _state["loaded"] and _state["path"] is not None:
+        try:
+            pygame.mixer.music.load(str(_state["path"]))
+        except pygame.error as exc:
+            raise AudioExportError(f"No se pudo recargar el audio: {exc}") from exc
+        _state["loaded"] = True
+    try:
+        pygame.mixer.music.play(0, posicion)
+    except pygame.error as exc:
+        raise AudioExportError(f"No se pudo saltar a esa posición: {exc}") from exc
+    _state["offset"] = posicion
 
 
 def stop_playback() -> None:
-    """Detiene la reproducción y libera el archivo."""
+    """Detiene la reproducción y libera el archivo (se puede volver a buscar)."""
     try:
         pygame.mixer.music.stop()
         pygame.mixer.music.unload()
     except pygame.error:
         pass
+    _state["loaded"] = False
+    _state["offset"] = 0.0
+    _state["paused"] = False
+    _state["pos_pausa"] = 0.0
 
 
 def is_busy() -> bool:

@@ -78,3 +78,28 @@ def test_export_mp4_sin_ffmpeg_lanza_error_clara(tmp_path, monkeypatch):
     monkeypatch.setattr(audio.shutil, "which", lambda _: None)
     with pytest.raises(audio.AudioExportError, match="No se encontró ffmpeg"):
         audio.export_mp4(mp3, tmp_path / "destino.mp4")
+
+
+# ---- duración y formato de tiempo ----
+
+
+def test_formatear_tiempo():
+    assert audio.formatear_tiempo(0) == "0:00"
+    assert audio.formatear_tiempo(65) == "1:05"
+    assert audio.formatear_tiempo(600) == "10:00"
+    assert audio.formatear_tiempo(83.4) == "1:23"
+
+
+def test_formatear_tiempo_negativo_no_explota():
+    assert audio.formatear_tiempo(-5) == "0:00"
+
+
+def test_get_duration_seconds_lee_el_mp3(tmp_path):
+    mp3 = crear_mp3_de_prueba(tmp_path)
+    duracion = audio.get_duration_seconds(mp3)
+    assert 0.2 < duracion < 0.4  # el tono de prueba dura 0.3 s
+
+
+def test_get_duration_seconds_sin_archivo(tmp_path):
+    with pytest.raises(audio.AudioExportError, match="No existe el audio"):
+        audio.get_duration_seconds(tmp_path / "fantasma.mp3")

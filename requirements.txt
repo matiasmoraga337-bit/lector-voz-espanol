@@ -1,5 +1,6 @@
 customtkinter==6.0.0
 edge-tts==7.4.2
+mutagen==1.48.1
 pymupdf==2.2
 python-docx==1.2.0
 pygame==2.6.1

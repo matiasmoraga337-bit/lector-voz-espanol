@@ -2,9 +2,10 @@
 
 Ejecutar: .venv\\Scripts\\python.exe tools\\verificar_gui.py
 
-Simula el flujo real: escribir texto, Leer en voz alta, pausar/reanudar/detener
-y exportar MP4. Los cuadros de diálogo se sustituyen por registros para no
-bloquear la ejecución.
+Simula el flujo real: escribir texto, Leer en voz alta, buscar posición
+(saltar a un punto, ⏪10 s, buscar en pausa, arrastrar el slider), pausar,
+detener y exportar MP4. Los cuadros de diálogo se sustituyen por registros
+para no bloquear la ejecución.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ def _registrar(titulo: str) -> None:
 messagebox.showinfo = lambda titulo, mensaje, **_: _registrar(titulo)
 messagebox.showerror = lambda titulo, mensaje, **_: _registrar(titulo)
 
+from src import audio  # noqa: E402
 from src.app import LectorApp  # noqa: E402
 
 FUERA_DE_TIEMPO = 120
@@ -47,8 +49,12 @@ def bombear(app: LectorApp, maximo_segundos: float, condicion) -> float:
 def main() -> int:
     app = LectorApp()
     try:
-        # 1) escribir texto
-        texto = "Prueba completa de la aplicación. ¡Funciona la lectura en voz alta!"
+        # 1) escribir texto (largo: el audio debe durar lo suficiente para buscar)
+        texto = (
+            "Prueba completa de la aplicación. ¡Funciona la lectura en voz alta! "
+            "Este texto es un poco más largo, con varias frases, para poder probar "
+            "la barra de posición del audio generado."
+        )
         app._textbox.insert("1.0", texto)
 
         # 2) Leer en voz alta (genera y reproduce)
@@ -60,16 +66,60 @@ def main() -> int:
         assert app._playing, "no se inició la reproducción"
         print("OK  lectura en voz alta (generó y reprodujo)")
 
-        # 3) pausar / reanudar / detener
+        # 3) barra de posición: buscar la mitad exacta del audio
+        duracion = app._duration
+        assert duracion >= 6, f"audio demasiado corto ({duracion:.1f} s) para probar la búsqueda"
+        mitad = duracion / 2
+        app._seek(mitad)
+        time.sleep(0.6)
+        app.update()
+        posicion = audio.get_position_seconds()
+        assert abs(posicion - mitad) <= 1.0, f"seek: pos={posicion:.1f}, esperado≈{mitad:.1f}"
+        assert app._playing, "el seek no dejó la reproducción activa"
+        print(f"OK  buscar posición exacta ({mitad:.1f} s de {duracion:.1f} s)")
+
+        # 4) ⏪ 10 s
+        app._seek_relativo(-10)
+        time.sleep(0.4)
+        app.update()
+        posicion = audio.get_position_seconds()
+        assert posicion <= 1.0, f"⏪10s: pos={posicion:.1f}, esperado≈0"
+        print("OK  ⏪ 10 s (retrocedió hasta el principio)")
+
+        # 5) buscar en pausa y reanudar desde el punto elegido
         app._on_pause()
         assert app._paused, "no se pausó"
-        app._on_pause()
-        assert not app._paused, "no se reanudó"
+        app._seek(mitad)
+        assert audio.esta_pausado(), "el seek en pausa debería mantener la pausa"
+        app._on_pause()  # reanudar
+        time.sleep(0.4)
+        app.update()
+        posicion = audio.get_position_seconds()
+        assert abs(posicion - mitad) <= 1.2, f"reanudar: pos={posicion:.1f}, esperado≈{mitad:.1f}"
+        print("OK  buscar en pausa + reanudar desde el punto elegido")
+
+        # 6) arrastre del slider (con anti-rebote)
+        objetivo = mitad + 1.5
+        app._on_scrub(objetivo)
+        assert app._scrub_pending is not None, "el arrastre no registró la posición"
+        time.sleep(0.3)
+        app.update()
+        time.sleep(0.1)
+        app.update()
+        assert app._scrub_pending is None, "el anti-rebote no ejecutó la búsqueda"
+        posicion = audio.get_position_seconds()
+        assert (
+            abs(posicion - objetivo) <= 1.2
+        ), f"scrub: pos={posicion:.1f}, esperado≈{objetivo:.1f}"
+        print("OK  arrastre del slider con anti-rebote")
+
+        # 7) detener deja la barra en cero (con tolerancia: el slider cuantiza en pasos)
         app._on_stop()
         assert not app._playing, "no se detuvo"
+        assert abs(app._seek_slider.get()) < 0.05, "detener no volvió la barra a cero"
         print("OK  pausar / reanudar / detener")
 
-        # 4) el audio sigue siendo válido para el mismo texto (no regenera)
+        # 8) el audio sigue siendo válido para el mismo texto (no regenera)
         assert app._audio_is_current(texto), "perdió el audio válido"
         # cambiar el texto lo invalida
         app._textbox.insert("end", " Texto nuevo.")
@@ -78,7 +128,7 @@ def main() -> int:
         app._textbox.insert("1.0", texto)
         print("OK  detección de texto editado")
 
-        # 5) guardar como MP4 usando el audio ya generado
+        # 9) guardar como MP4 usando el audio ya generado
         salida = Path("salida_e2e") / "prueba.mp4"
         app._format_var.set("MP4")
         app._export_async(salida, "MP4")
